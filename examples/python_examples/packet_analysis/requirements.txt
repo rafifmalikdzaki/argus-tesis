@@ -1,0 +1,30 @@
+# Packet Analysis Dependencies
+# Core networking and packet analysis libraries
+
+scapy>=2.4.5                    # Network packet manipulation and analysis
+netifaces>=0.11.0               # Network interface discovery
+psutil>=5.8.0                   # System and network utilities
+
+# Data analysis and visualization
+numpy>=1.21.0                   # Numerical computing
+pandas>=1.3.0                   # Data manipulation and analysis
+matplotlib>=3.5.0               # Basic plotting
+seaborn>=0.11.0                 # Statistical visualization
+plotly>=5.5.0                   # Interactive plots
+
+# Utilities
+colorama>=0.4.4                 # Cross-platform colored terminal text
+tqdm>=4.62.0                    # Progress bars
+click>=8.0.0                    # Command line interface creation
+pyyaml>=6.0                     # YAML configuration file support
+
+# Optional: Advanced networking
+dpkt>=1.9.7                     # Fast packet parsing alternative to scapy
+pyshark>=0.4.3                  # Python wrapper for tshark (Wireshark)
+pypcap>=1.2.3                   # Python wrapper for libpcap
+
+# Development and testing dependencies (optional)
+pytest>=6.2.0                   # Testing framework
+pytest-cov>=3.0.0               # Coverage reporting
+black>=21.0.0                   # Code formatting
+flake8>=4.0.0                   # Linting

@@ -1,0 +1,57 @@
+# Data Processing Dependencies
+# Core data analysis and manipulation libraries
+
+# Numerical computing and data analysis
+numpy>=1.21.0                   # Multi-dimensional arrays and numerical computing
+pandas>=1.3.0                   # Data manipulation and analysis
+scipy>=1.7.0                    # Scientific computing and optimization
+
+# Visualization libraries
+matplotlib>=3.5.0               # Plotting and visualization
+seaborn>=0.11.0                 # Statistical data visualization
+plotly>=5.5.0                   # Interactive web-based plots
+bokeh>=2.4.0                    # Interactive visualization for web apps
+
+# Performance and parallel processing
+numba>=0.56.0                   # Just-in-time compilation for performance
+dask>=2021.12.0                 # Parallel computing with task scheduling
+joblib>=1.1.0                   # Parallel processing and caching
+multiprocessing-logging>=0.3.0  # Logging for multiprocessing
+
+# Machine learning and statistics
+scikit-learn>=1.0.0             # Machine learning algorithms
+statsmodels>=0.13.0             # Statistical models and tests
+xgboost>=1.5.0                  # Gradient boosting framework
+lightgbm>=3.3.0                 # Fast gradient boosting
+
+# Data storage and I/O
+h5py>=3.6.0                     # HDF5 binary data format
+pytables>=3.6.0                 # Hierarchical datasets in HDF5
+parquet>=1.1.0                  # Apache Parquet support
+fastparquet>=0.8.0              # Fast Parquet file handling
+
+# Time series analysis
+tslearn>=0.6.0                  # Time series machine learning
+prophet>=1.0.0                  # Time series forecasting
+arrow>=6.0.0                    # Apache Arrow for columnar data
+
+# Network analysis
+networkx>=2.6.0                 # Network analysis and graph algorithms
+igraph>=0.9.0                   # Network analysis library
+graph-tool>=2.45                 # Network analysis and visualization
+
+# Utilities and tools
+tqdm>=4.62.0                    # Progress bars
+click>=8.0.0                    # Command line interface creation
+pyyaml>=6.0                     # YAML configuration support
+configparser>=5.2.0              # Configuration file parsing
+jupyter>=1.0.0                  # Jupyter notebook support
+ipywidgets>=7.6.0               # Interactive widgets for Jupyter
+
+# Development and testing dependencies (optional)
+pytest>=6.2.0                   # Testing framework
+pytest-cov>=3.0.0               # Coverage reporting
+black>=21.0.0                   # Code formatting
+flake8>=4.0.0                   # Linting
+mypy>=0.910                     # Static type checking
+pre-commit>=2.15.0              # Git hooks for code quality
