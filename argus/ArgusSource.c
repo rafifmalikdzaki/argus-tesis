@@ -784,6 +784,13 @@ ArgusOpenInterface(struct ArgusSourceStruct *src, struct ArgusDeviceStruct *devi
       }
 
       default: {
+#if defined(ARGUS_PF_RING)
+         /* Use PF_RING for high-performance packet capture with RSS */
+         inf->ArgusDevice = device;
+         retn = ArgusOpenPfringInterface(src, device, inf);
+
+#else
+         /* Use traditional libpcap */
          if ((errbuf = (char *) ArgusMalloc (PCAP_ERRBUF_SIZE+1)) == NULL)
             ArgusLog (LOG_ERR, "%s: ArgusMalloc %s\n", __func__, strerror(errno));
 
@@ -953,6 +960,7 @@ ArgusOpenInterface(struct ArgusSourceStruct *src, struct ArgusDeviceStruct *devi
             }
          }
          ArgusFree(errbuf);
+#endif /* ARGUS_PF_RING */
          break;
       }
    }
@@ -5287,10 +5295,17 @@ ArgusGetPackets (void *arg)
                         for (i = 0; i < src->ArgusInterfaces; i++) {
                            if (src->ArgusInterface[i].ArgusPd) {
                               src->ArgusThisIndex = i;
+#if defined(ARGUS_PF_RING)
+                              cnt = ArgusPfringDispatch(&src->ArgusInterface[i],
+                                                       src->ArgusPcapDispatchNum,
+                                                       src->ArgusInterface[i].ArgusCallBack,
+                                                       (u_char *)src);
+#else
                               cnt = pcap_dispatch(src->ArgusInterface[i].ArgusPd,
                                                   src->ArgusPcapDispatchNum,
                                                   src->ArgusInterface[i].ArgusCallBack,
                                                   (u_char *)src);
+#endif
                            }
                         }
 
@@ -5333,7 +5348,11 @@ ArgusGetPackets (void *arg)
                                        src->ArgusThisIndex = i;
                                        switch (src->ArgusInterface[i].ArgusInterfaceType) {
                                           case ARGUSLIBPPKTFILE:
+#if defined(ARGUS_PF_RING)
+                                             if ((ArgusPfringDispatch(&src->ArgusInterface[i], src->ArgusPcapDispatchNum, src->ArgusInterface[i].ArgusCallBack, (u_char *)src)) < 0) {
+#else
                                              if ((pcap_dispatch (src->ArgusInterface[i].ArgusPd, src->ArgusPcapDispatchNum, src->ArgusInterface[i].ArgusCallBack, (u_char *)src)) < 0) {
+#endif
                                                 if (!(strncmp (pcap_geterr(src->ArgusInterface[i].ArgusPd), "recvfrom", 8))) {
 #ifdef ARGUSDEBUG
                                                    ArgusDebug (3, "ArgusGetPackets: pcap_dispatch() returned %s\n", pcap_geterr(src->ArgusInterface[i].ArgusPd));
@@ -5446,7 +5465,11 @@ ArgusGetPackets (void *arg)
                            if (offset > 0)
                               fseek(src->ArgusPacketInput, offset, SEEK_SET);
 
+                           #if defined(ARGUS_PF_RING)
+                           if ((retn = ArgusPfringDispatch(&src->ArgusInterface[i], src->ArgusPcapDispatchNum, src->ArgusInterface[i].ArgusCallBack, (u_char *)src)) < 0) {
+#else
                            if ((retn = pcap_dispatch (src->ArgusInterface[i].ArgusPd, src->ArgusPcapDispatchNum, src->ArgusInterface[i].ArgusCallBack, (u_char *)src)) < 0) {
+#endif
                               if ((estr = pcap_geterr(src->ArgusInterface[i].ArgusPd)) != NULL) {
 #ifdef ARGUSDEBUG
                                     ArgusDebug (2, "ArgusGetPackets () pcap_dispatch returned %s\n", estr);
@@ -5482,7 +5505,11 @@ ArgusGetPackets (void *arg)
                      } else {
                         for (i = 0; i < src->ArgusInterfaces; i++) {
                            src->ArgusThisIndex = i;
+#if defined(ARGUS_PF_RING)
+                           if ((ArgusPfringDispatch(&src->ArgusInterface[i], src->eNflag, src->ArgusInterface[i].ArgusCallBack, (u_char *)src)) < 0) {
+#else
                            if ((pcap_dispatch (src->ArgusInterface[i].ArgusPd, src->eNflag, src->ArgusInterface[i].ArgusCallBack, (u_char *)src)) < 0) {
+#endif
                               if (!(strncmp (pcap_geterr(src->ArgusInterface[i].ArgusPd), "recvfrom", 8))) {
                                  ArgusLog (LOG_ERR, "ArgusGetPackets: pcap_dispatch() returned %s\n", pcap_geterr(src->ArgusInterface[i].ArgusPd));
                               }
@@ -5842,7 +5869,11 @@ ArgusGetInterfaceStatus (struct ArgusSourceStruct *src)
                       (src->ArgusInterface[i].ifr.ifr_flags & IFF_UP) ? "up" : "down");
          }
 
+         #if defined(ARGUS_PF_RING)
+         pfring_stats(src->ArgusInterface[i].ArgusPd, &src->ArgusInterface[i].ArgusStat);
+#else
          pcap_stats (src->ArgusInterface[i].ArgusPd, &src->ArgusInterface[i].ArgusStat);
+#endif
       } else {
       }
    }
@@ -6677,3 +6708,345 @@ ArgusGetServerSocket (struct ArgusDeviceStruct *device, struct ArgusInterfaceStr
 
    return (retn);
 }
+
+#if defined(ARGUS_PF_RING)
+/*
+ * PF_RING RSS implementation for high-performance packet capture
+ */
+
+int
+ArgusOpenPfringInterface(struct ArgusSourceStruct *src, struct ArgusDeviceStruct *device, struct ArgusInterfaceStruct *inf)
+{
+   u_int32_t flags = 0;
+   char errbuf[PCAP_ERRBUF_SIZE];
+   int retn = 0;
+
+   if ((device == NULL) || (device->name == NULL)) {
+      ArgusLog(LOG_ERR, "ArgusOpenPfringInterface: invalid device or device name");
+      return 0;
+   }
+
+   inf->ArgusDevice = device;
+   src->timeStampType = ARGUS_TYPE_UTC_MICROSECONDS;
+
+   /* Set PF_RING flags based on Argus configuration */
+   if (src->Arguspflag)
+      flags |= PF_RING_PROMISC;
+
+   flags |= PF_RING_TIMESTAMP;
+   flags |= PF_RING_LONG_HEADER;
+
+#if defined(ARGUS_NANOSECONDS)
+   /* Enable hardware timestamp support for nanosecond precision */
+   flags |= PF_RING_HW_TIMESTAMP;
+   src->timeStampType = ARGUS_TYPE_UTC_NANOSECONDS;
+#else
+   src->timeStampType = ARGUS_TYPE_UTC_MICROSECONDS;
+#endif
+
+   /* Open PF_RING device */
+   if ((inf->ArgusPd = pfring_open(device->name, src->ArgusSnapLen, flags)) == NULL) {
+      ArgusLog(LOG_ERR, "ArgusOpenPfringInterface: pfring_open(%s) failed: %s",
+               device->name, strerror(errno));
+      return 0;
+   }
+
+   /* Set application name for identification */
+   pfring_set_application_name(inf->ArgusPd, "argus");
+
+   /* Set packet direction */
+   pfring_set_direction(inf->ArgusPd, rx_and_tx_direction);
+
+   /* Configure socket pool size if specified */
+   if (src->ArgusPcapBufSize > 0) {
+      pfring_set_socket_pool_size(inf->ArgusPd, src->ArgusPcapBufSize);
+#ifdef ARGUSDEBUG
+      ArgusDebug(4, "ArgusOpenPfringInterface() pfring_set_socket_pool_size(%p, %d)\n",
+                 src, src->ArgusPcapBufSize);
+#endif
+   }
+
+   /* Set snap length */
+   pfring_set_snaplen(inf->ArgusPd, src->ArgusSnapLen);
+
+   /* Configure poll watermark for optimal performance */
+   pfring_set_poll_watermark(inf->ArgusPd, 64);
+   pfring_set_poll_duration(inf->ArgusPd, 100); /* 100ms timeout */
+
+   /* Enable the ring for packet capture */
+   if (pfring_enable_ring(inf->ArgusPd) != 0) {
+      ArgusLog(LOG_ERR, "ArgusOpenPfringInterface: pfring_enable_ring failed: %s",
+               strerror(errno));
+      pfring_close(inf->ArgusPd);
+      inf->ArgusPd = NULL;
+      return 0;
+   }
+
+   /* Initialize RSS-specific fields */
+   inf->ArgusRSSQueueId = 0;
+   inf->ArgusRSSCoreId = -1;
+   inf->ArgusRSSPackets = 0;
+   inf->ArgusRSSDrops = 0;
+   pthread_mutex_init(&inf->ArgusRSSLock, NULL);
+
+   /* Configure RSS settings */
+   int num_queues = pfring_get_num_rx_queues(inf->ArgusPd);
+   if (num_queues > 1) {
+      /* Multi-queue NIC detected, enable RSS hash function */
+      pfring_set_RSS_function(inf->ArgusPd, rss_function_5tuple);
+#ifdef ARGUSDEBUG
+      ArgusDebug(1, "ArgusOpenPfringInterface: %s has %d RSS queues, enabling 5-tuple hash\n",
+                 device->name, num_queues);
+#endif
+   }
+
+#ifdef ARGUSDEBUG
+   ArgusDebug(1, "ArgusOpenPfringInterface(%p, '%s') success\n", src, device->name);
+#endif
+
+   retn = 1;
+   return retn;
+}
+
+int
+ArgusClosePfringInterface(struct ArgusInterfaceStruct *inf)
+{
+   int retn = 0;
+
+   if (inf == NULL || inf->ArgusPd == NULL)
+      return retn;
+
+#ifdef ARGUSDEBUG
+   ArgusDebug(1, "ArgusClosePfringInterface(%p)\n", inf);
+#endif
+
+   /* Clean up RSS resources */
+   if (inf->ArgusRSSThread) {
+      pthread_cancel(inf->ArgusRSSThread);
+      pthread_join(inf->ArgusRSSThread, NULL);
+      inf->ArgusRSSThread = 0;
+   }
+
+   pthread_mutex_destroy(&inf->ArgusRSSLock);
+
+   /* Close PF_RING socket */
+   if (pfring_close(inf->ArgusPd) == 0)
+      retn = 1;
+
+   inf->ArgusPd = NULL;
+   return retn;
+}
+
+int
+ArgusGetRSSQueueCount(struct ArgusInterfaceStruct *inf)
+{
+   if (inf == NULL || inf->ArgusPd == NULL)
+      return 0;
+
+   return pfring_get_num_rx_queues(inf->ArgusPd);
+}
+
+void
+ArgusSetRSSCoreAffinity(struct ArgusInterfaceStruct *inf, int core_id)
+{
+   if (inf == NULL || inf->ArgusPd == NULL)
+      return;
+
+   if (pfring_bind2core(inf->ArgusPd, core_id) == 0) {
+      inf->ArgusRSSCoreId = core_id;
+#ifdef ARGUSDEBUG
+      ArgusDebug(2, "ArgusSetRSSCoreAffinity: bound to core %d\n", core_id);
+#endif
+   } else {
+      ArgusLog(LOG_WARNING, "ArgusSetRSSCoreAffinity: failed to bind to core %d: %s",
+               core_id, strerror(errno));
+   }
+}
+
+/*
+ * PF_RING dispatch function to replace pcap_dispatch
+ * This function provides compatibility with existing libpcap callback mechanism
+ */
+int
+ArgusPfringDispatch(struct ArgusInterfaceStruct *inf, int cnt,
+                    void (*callback)(u_char *, const struct pcap_pkthdr *, const u_char *),
+                    u_char *user)
+{
+   struct pfring_pkthdr pf_hdr;
+   u_char *buffer = NULL;
+   int processed = 0;
+   int i;
+
+   if (inf == NULL || inf->ArgusPd == NULL || callback == NULL)
+      return 0;
+
+   /* Process up to cnt packets */
+   for (i = 0; i < cnt; i++) {
+      int rc = pfring_recv(inf->ArgusPd, &buffer, 0, &pf_hdr, 0);
+
+      if (rc > 0) {
+         /* Convert PF_RING header to pcap header for compatibility */
+         struct pcap_pkthdr pcap_hdr;
+         pcap_hdr.ts = pf_hdr.ts;
+         pcap_hdr.caplen = pf_hdr.caplen;
+         pcap_hdr.len = pf_hdr.len;
+
+         /* Call the original callback function */
+         callback(user, &pcap_hdr, buffer);
+
+         processed++;
+         inf->ArgusRSSPackets++;
+
+      } else if (rc == 0) {
+         /* No packets available */
+         break;
+      } else {
+         /* Error occurred */
+         inf->ArgusRSSDrops++;
+#ifdef ARGUSDEBUG
+         ArgusDebug(3, "ArgusPfringDispatch: pfring_recv error: %s\n", strerror(errno));
+#endif
+         break;
+      }
+   }
+
+   return processed;
+}
+
+/*
+ * RSS Worker Thread function
+ * Each thread handles packets from a specific RSS queue
+ */
+void *
+ArgusRSSWorkerThread(void *arg)
+{
+   struct ArgusInterfaceStruct *inf = (struct ArgusInterfaceStruct *) arg;
+   struct ArgusSourceStruct *src;
+
+   if (inf == NULL || inf->ArgusDevice == NULL)
+      return NULL;
+
+   src = inf->ArgusDevice->src;
+
+#ifdef ARGUSDEBUG
+   ArgusDebug(1, "ArgusRSSWorkerThread starting for interface %s, queue %d, core %d\n",
+              inf->ArgusDevice->name, inf->ArgusRSSQueueId, inf->ArgusRSSCoreId);
+#endif
+
+   /* Set thread affinity if specified */
+   if (inf->ArgusRSSCoreId >= 0) {
+      cpu_set_t cpuset;
+      CPU_ZERO(&cpuset);
+      CPU_SET(inf->ArgusRSSCoreId, &cpuset);
+
+      if (pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &cpuset) != 0) {
+         ArgusLog(LOG_WARNING, "ArgusRSSWorkerThread: failed to set CPU affinity: %s",
+                  strerror(errno));
+      }
+   }
+
+   /* Main packet processing loop */
+   while (!ArgusShutDownFlag) {
+      int processed = ArgusPfringDispatch(inf, 100, inf->ArgusCallBack, (u_char *)inf->ArgusDevice->src);
+
+      if (processed == 0) {
+         /* No packets, brief sleep to prevent busy waiting */
+         usleep(1000); /* 1ms */
+      }
+   }
+
+#ifdef ARGUSDEBUG
+   ArgusDebug(1, "ArgusRSSWorkerThread exiting for interface %s\n", inf->ArgusDevice->name);
+#endif
+
+   return NULL;
+}
+
+/*
+ * Initialize RSS for a source
+ * Creates worker threads for each RSS queue
+ */
+int
+ArgusInitRSS(struct ArgusSourceStruct *src)
+{
+   int i, num_queues, total_threads = 0;
+
+   if (src == NULL)
+      return 0;
+
+#ifdef ARGUSDEBUG
+   ArgusDebug(1, "ArgusInitRSS(%p) starting\n", src);
+#endif
+
+   /* Initialize RSS for each interface */
+   for (i = 0; i < src->ArgusInterfaces; i++) {
+      struct ArgusInterfaceStruct *inf = &src->ArgusInterface[i];
+
+      if (inf->ArgusPd == NULL)
+         continue;
+
+      /* Get number of RSS queues for this interface */
+      num_queues = ArgusGetRSSQueueCount(inf);
+
+      if (num_queues <= 1) {
+         /* No RSS support, use single thread */
+         if (inf->ArgusRSSCoreId >= 0) {
+            ArgusSetRSSCoreAffinity(inf, inf->ArgusRSSCoreId);
+         }
+         continue;
+      }
+
+      /* For now, create one additional worker thread per interface */
+      /* Future enhancement: create one thread per RSS queue */
+      inf->ArgusRSSQueueId = 0;
+
+      /* Create RSS worker thread */
+      if (pthread_create(&inf->ArgusRSSThread, NULL, ArgusRSSWorkerThread, inf) != 0) {
+         ArgusLog(LOG_ERR, "ArgusInitRSS: pthread_create failed: %s", strerror(errno));
+         continue;
+      }
+
+      total_threads++;
+   }
+
+#ifdef ARGUSDEBUG
+   ArgusDebug(1, "ArgusInitRSS(%p) created %d RSS worker threads\n", src, total_threads);
+#endif
+
+   return total_threads;
+}
+
+/*
+ * Clean up RSS resources for a source
+ */
+void
+ArgusCleanupRSS(struct ArgusSourceStruct *src)
+{
+   int i;
+
+   if (src == NULL)
+      return;
+
+#ifdef ARGUSDEBUG
+   ArgusDebug(1, "ArgusCleanupRSS(%p) starting\n", src);
+#endif
+
+   /* Clean up RSS for each interface */
+   for (i = 0; i < src->ArgusInterfaces; i++) {
+      struct ArgusInterfaceStruct *inf = &src->ArgusInterface[i];
+
+      if (inf->ArgusRSSThread) {
+         pthread_cancel(inf->ArgusRSSThread);
+         pthread_join(inf->ArgusRSSThread, NULL);
+         inf->ArgusRSSThread = 0;
+      }
+
+      pthread_mutex_destroy(&inf->ArgusRSSLock);
+   }
+
+#ifdef ARGUSDEBUG
+   ArgusDebug(1, "ArgusCleanupRSS(%p) completed\n", src);
+#endif
+}
+
+#endif /* ARGUS_PF_RING */

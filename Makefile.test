@@ -1,0 +1,67 @@
+# Makefile for PF_RING Integration Tests
+# Usage: make -f Makefile.test
+
+CC = gcc
+CFLAGS = -Wall -Wextra -g -O2
+INCLUDES = -I./argus -I./include
+
+# Check if PF_RING is available
+PF_RING_CFLAGS = $(shell pkg-config --cflags pfring 2>/dev/null)
+PF_RING_LIBS = $(shell pkg-config --libs pfring 2>/dev/null)
+
+# PF_RING detection
+ifeq ($(PF_RING_LIBS),)
+    $(warning PF_RING library not found via pkg-config)
+    PF_RING_LIBS = -lpfring -lpthread -lrt
+endif
+
+# Build with PF_RING support
+CFLAGS += -DARGUS_PF_RING $(PF_RING_CFLAGS)
+LIBS = $(PF_RING_LIBS) -lm
+
+# Test targets
+TARGETS = test_pfring_integration
+
+.PHONY: all clean check-pfring
+
+all: check-pfring $(TARGETS)
+
+check-pfring:
+	@echo "Checking PF_RING installation..."
+	@pkg-config --exists pfring && echo "✓ PF_RING found via pkg-config" || echo "⚠ PF_RING not found via pkg-config, trying direct linking"
+	@ldconfig -p | grep -q pfring && echo "✓ PF_RING libraries available" || echo "⚠ PF_RING libraries not found in system path"
+
+test_pfring_integration: test_pfring_integration.c
+	@echo "Building PF_RING integration test..."
+	$(CC) $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS)
+	@echo "✓ Build completed successfully"
+
+run-test: test_pfring_integration
+	@echo "Running PF_RING integration tests..."
+	@echo "Note: Performance test requires root privileges"
+	./test_pfring_integration
+
+run-perf-test: test_pfring_integration
+	@echo "Running performance test (requires root)..."
+	sudo ./test_pfring_integration
+
+clean:
+	rm -f $(TARGETS)
+	@echo "✓ Clean completed"
+
+help:
+	@echo "PF_RING Integration Test Makefile"
+	@echo "================================="
+	@echo ""
+	@echo "Targets:"
+	@echo "  all          - Build all tests"
+	@echo "  check-pfring - Check PF_RING installation"
+	@echo "  run-test     - Run tests (limited performance)"
+	@echo "  run-perf-test - Run full performance test (requires sudo)"
+	@echo "  clean        - Remove build artifacts"
+	@echo "  help         - Show this help"
+	@echo ""
+	@echo "Requirements:"
+	@echo "  - PF_RING development libraries installed"
+	@echo "  - libpcap development libraries"
+	@echo "  - Root privileges for performance testing"

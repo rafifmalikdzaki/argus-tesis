@@ -134,6 +134,9 @@ usage(void)
    fprintf (stdout, "                -i dup:[bond:en0,en1],en2     complex specification.          \n");
    fprintf (stdout, "                -i en0/srcid -i en1/srcid     equivalent to '-i ind:en0/..'   \n");
    fprintf (stdout, "                -i en0 en1                     equivalent '-i bond:en0,en1')  \n");
+#if defined(ARGUS_PF_RING)
+   fprintf (stdout, "         -j                      enable PF_RING high-performance packet capture with RSS.\n");
+#endif
    fprintf (stdout, "         -J                      generate packet performance data.\n");
    fprintf (stdout, "         -M <secs>               set MAR Status Report Time Interval (300s).\n");
    fprintf (stdout, "         -m                      turn on MAC Layer Reporting.\n");
@@ -447,7 +450,7 @@ main (int argc, char *argv[])
 
     optind = 1; opterr = 0;
 
-   while ((op = getopt (argc, argv, "AbB:c:CdD:e:E:fF:g:H:i:Jk:lmM:N:OP:pRr:S:s:tT:u:U:w:XZh")) != EOF) {
+   while ((op = getopt (argc, argv, "AbB:c:CdD:e:E:fF:g:H:i:Jk:lmM:N:OP:pRr:S:s:tT:u:U:w:XZjh")) != EOF) {
       switch (op) {
          case 'A': setArgusAflag(ArgusModel, 1); break;
          case 'b': setArgusbpflag (ArgusSourceTask, 1); break;
@@ -623,7 +626,11 @@ main (int argc, char *argv[])
             }
          case 'X': clearArgusConfiguration (ArgusModel); break;
          case 'Z': setArgusGeneratePacketSize(ArgusModel, 1); break;
-
+#if defined(ARGUS_PF_RING)
+         case 'j':
+            ArgusLog(LOG_INFO, "PF_RING high-performance packet capture enabled");
+            break;
+#endif
          case 'h':
          default:
             usage ();

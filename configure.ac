@@ -426,6 +426,23 @@ if test "$with_pluribus" = yes ; then
    AC_DEFINE([ARGUS_PLURIBUS], [], [Using Pluribus])
 fi
 
+# PF_RING support for high-performance packet capture
+AC_ARG_WITH([pfring],
+  AS_HELP_STRING([--with-pfring],
+                 [enable PF_RING support for high-performance packet capture]),
+  [with_pfring=$withval],
+  [with_pfring=no])
+
+if test "$with_pfring" = yes ; then
+   AC_CHECK_HEADER([pfring.h],
+     [AC_CHECK_LIB([pfring], [pfring_open],
+       [AC_DEFINE([ARGUS_PF_RING], [], [Using PF_RING for packet capture])
+        LIBS="$LIBS -lpfring -lpthread -lrt"
+        AC_MSG_NOTICE([PF_RING support enabled])],
+       [AC_MSG_ERROR([PF_RING library not found])])],
+     [AC_MSG_ERROR([PF_RING headers not found])])
+fi
+
 AC_CACHE_CHECK([tm_gmtoff in struct tm], tcl_cv_member_tm_gmtoff, [
    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <time.h>]], [[struct tm tm; tm.tm_gmtoff;]])],[tcl_cv_member_tm_gmtoff=yes],[tcl_cv_member_tm_gmtoff=no])])
 if test $tcl_cv_member_tm_gmtoff = yes ; then

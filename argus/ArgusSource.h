@@ -56,6 +56,10 @@
 #include <sys/simulator.h>
 #include <sys/profiler.h>
 
+#elif defined(ARGUS_PF_RING)
+#include <pfring.h>
+#include <pfring_mod.h>
+
 #else
 #include <pcap.h>
 #endif
@@ -273,18 +277,36 @@ struct arguspcap {
 struct ArgusInterfaceStruct {
    struct ArgusDeviceStruct *ArgusDevice;
    struct ArgusDumpStruct *ArgusDump;
+#if defined(ARGUS_PF_RING)
+   pfring *ArgusPd;
+#else
    pcap_t *ArgusPd;
+#endif
    struct bpf_program ArgusFilter;
    int state, index, ArgusInterfaceType;
    pcap_handler ArgusCallBack;
    struct arguspcap ArgusPcap;
+#if defined(ARGUS_PF_RING)
+   pfring_stat ArgusStat;
+#else
    struct pcap_stat ArgusStat;
+#endif
 
    unsigned int status, offset;
    int type, mode;
    int fd, in, out;
- 
-#if defined(HAVE_GETADDRINFO) 
+
+#if defined(ARGUS_PF_RING)
+   /* RSS (Receive Side Scaling) support */
+   int ArgusRSSQueueId;
+   int ArgusRSSCoreId;
+   pthread_t ArgusRSSThread;
+   pthread_mutex_t ArgusRSSLock;
+   uint64_t ArgusRSSPackets;
+   uint64_t ArgusRSSDrops;
+#endif
+
+#if defined(HAVE_GETADDRINFO)
    struct addrinfo *host;
 #else
    struct hostent *host;
@@ -1088,6 +1110,18 @@ extern char *getArgusInfile(struct ArgusSourceStruct *);
 extern char *getArgusrfile(struct ArgusSourceStruct *);
 
 extern void clearArgusDevice(struct ArgusSourceStruct *);
+
+#if defined(ARGUS_PF_RING)
+/* PF_RING specific functions */
+extern int ArgusOpenPfringInterface(struct ArgusSourceStruct *, struct ArgusDeviceStruct *, struct ArgusInterfaceStruct *);
+extern int ArgusClosePfringInterface(struct ArgusInterfaceStruct *);
+extern void *ArgusRSSWorkerThread(void *arg);
+extern int ArgusInitRSS(struct ArgusSourceStruct *);
+extern void ArgusCleanupRSS(struct ArgusSourceStruct *);
+extern int ArgusGetRSSQueueCount(struct ArgusInterfaceStruct *);
+extern void ArgusSetRSSCoreAffinity(struct ArgusInterfaceStruct *, int core_id);
+extern int ArgusPfringDispatch(struct ArgusInterfaceStruct *, int cnt, void (*callback)(u_char *, const struct pcap_pkthdr *, const u_char *), u_char *user);
+#endif
 
 #endif
 #endif /* #ifndef ArgusSource_h */
